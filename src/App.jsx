@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Scene from './components/Scene'
 import Sidebar from './components/Sidebar'
 import { useStore } from './store'
@@ -13,6 +13,18 @@ function download(name, href) {
 function Toolbar() {
   const s = useStore()
   const fileInput = useRef()
+  const [editing, setEditing] = useState(null)
+  const [armed, setArmed] = useState(null) // Zwei-Klick-Bestätigung statt confirm()
+  const [msg, setMsg] = useState('')
+  const twoClick = (key, fn) => {
+    if (armed === key) {
+      setArmed(null)
+      fn()
+    } else {
+      setArmed(key)
+      setTimeout(() => setArmed((a) => (a === key ? null : a)), 3000)
+    }
+  }
 
   const saveJson = () => {
     const blob = new Blob([JSON.stringify(s.exportProject())], { type: 'application/json' })
@@ -24,7 +36,8 @@ function Toolbar() {
     try {
       s.importProject(JSON.parse(await file.text()))
     } catch (e) {
-      alert('Datei konnte nicht geladen werden: ' + e.message)
+      setMsg('Datei konnte nicht geladen werden: ' + e.message)
+      setTimeout(() => setMsg(''), 5000)
     }
   }
   const screenshot = () => {
@@ -36,24 +49,35 @@ function Toolbar() {
     <header className="toolbar">
       <strong className="logo">🛁 Bad-Planer</strong>
       <div className="tabs">
-        {s.variants.map((v) => (
+        {s.variants.map((v) =>
+          editing === v.id ? (
+            <input
+              key={v.id}
+              className="rename"
+              autoFocus
+              defaultValue={v.name}
+              onBlur={(e) => {
+                if (e.target.value.trim()) s.renameVariant(v.id, e.target.value.trim())
+                setEditing(null)
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && e.target.blur()}
+            />
+          ) : (
           <button
             key={v.id}
             className={v.id === s.activeVariant ? 'on' : ''}
             onClick={() => s.setActiveVariant(v.id)}
-            onDoubleClick={() => {
-              const name = prompt('Name der Variante', v.name)
-              if (name) s.renameVariant(v.id, name)
-            }}
+            onDoubleClick={() => setEditing(v.id)}
             title="Doppelklick zum Umbenennen"
           >
             {v.name}
           </button>
-        ))}
+          ),
+        )}
         <button onClick={s.duplicateVariant} title="Aktuelle Variante kopieren (z. B. Bestand → Neu)">+ Variante</button>
         {s.variants.length > 1 && (
-          <button className="ghost" onClick={() => confirm('Variante löschen?') && s.removeVariant(s.activeVariant)} title="Aktuelle Variante löschen">
-            🗑
+          <button className="ghost" onClick={() => twoClick('del', () => s.removeVariant(s.activeVariant))} title="Aktuelle Variante löschen">
+            {armed === 'del' ? 'Wirklich löschen?' : '🗑'}
           </button>
         )}
       </div>
@@ -74,7 +98,10 @@ function Toolbar() {
         <button onClick={saveJson}>Projekt exportieren</button>
         <button onClick={() => fileInput.current.click()}>Öffnen…</button>
         <input ref={fileInput} type="file" accept="application/json" hidden onChange={(e) => e.target.files[0] && loadJson(e.target.files[0])} />
-        <button className="ghost" onClick={() => confirm('Alles zurücksetzen?') && s.resetProject()}>Neu</button>
+        <button className="ghost" onClick={() => twoClick('reset', s.resetProject)}>
+          {armed === 'reset' ? 'Wirklich alles neu?' : 'Neu'}
+        </button>
+        {msg && <span className="msg">{msg}</span>}
       </div>
     </header>
   )
