@@ -5,6 +5,13 @@ import { footprint, snapToWalls, overlaps, inside, clampIntoRoom } from './geome
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
+const pick = (d) => {
+  const e = { x: d.x, z: d.z, rot: d.rot }
+  if (d.w) e.w = d.w
+  if (d.d) e.d = d.d
+  return e
+}
+
 export const defaultMaterials = () => ({
   floor: { color: '#c8c2b8', grout: '#9b958c', size: 60, price: 60 },
   wall: { color: '#f3f1ec', grout: '#d2cec6', size: 30, height: 120, price: 55 },
@@ -103,37 +110,56 @@ export const useStore = create(
         select: (id) => set({ selectedId: id }),
         setDragging: (dragging) => set({ dragging }),
 
-        ai: { state: 'idle', text: '' },
-        setAi: (ai) => set({ ai }),
-        addImage: (img) => {
-          const ni = { id: uid(), ...img }
+        ai: { sketch: { state: 'idle', text: '' }, photo: { state: 'idle', text: '' } },
+        setAi: (kind, val) => set((s) => ({ ai: { ...s.ai, [kind]: val } })),
+        addImage: (img, kind = 'photo') => {
+          const ni = { id: uid(), kind, ...img }
           set((s) => ({ images: [...s.images, ni] }))
           return ni
         },
-        // Ergebnis der Bilderkennung als neue Variante übernehmen (die bisherige bleibt erhalten).
-        applyDetected: (r) => {
+        setImageKind: (id, kind) => set((s) => ({ images: s.images.map((i) => (i.id === id ? { ...i, kind } : i)) })),
+
+        // Erkennungsergebnisse landen in der Variante „Aus Bildern“ (wird bei Bedarf angelegt).
+        _detectedVariant: () => {
           const s = get()
-          const cur = s.variants.find((v) => v.id === s.activeVariant)
-          const fixtures = r.fixtures.map((d) => {
-            const extra = { x: d.x, z: d.z, rot: d.rot }
-            if (d.w) extra.w = d.w
-            if (d.d) extra.d = d.d
-            return clampIntoRoom(makeFixture(d.type, extra), r.room)
-          })
-          const nv = {
-            id: uid(),
-            name: 'Aus Bildern',
-            fixtures,
-            materials: cur ? structuredClone(cur.materials) : defaultMaterials(),
+          let v = s.variants.find((x) => x.name === 'Aus Bildern')
+          if (!v) {
+            const cur = s.variants.find((x) => x.id === s.activeVariant)
+            v = { id: uid(), name: 'Aus Bildern', fixtures: [], materials: cur ? structuredClone(cur.materials) : defaultMaterials() }
+            set({ variants: [...s.variants, v] })
           }
-          set({
-            room: r.room,
-            variants: [...s.variants.filter((v) => v.name !== 'Aus Bildern'), nv],
-            activeVariant: nv.id,
-            selectedId: null,
-            underlay: r.floorplanImageId ? { ...s.underlay, imageId: r.floorplanImageId, widthCm: r.room.width, x: 0, z: 0 } : s.underlay,
-          })
+          set({ activeVariant: v.id, selectedId: null })
+          return v.id
         },
+        // Skizze → Raum, Türen, Fenster. Vorhandene Einrichtung bleibt und wird in den Raum geschoben.
+        applyRoom: (r) => {
+          const vid = get()._detectedVariant()
+          const openings = r.openings.map((d) => makeFixture(d.type, pick(d)))
+          set((s) => ({
+            room: r.room,
+            underlay: r.floorplanImageId ? { ...s.underlay, imageId: r.floorplanImageId, widthCm: r.room.width, x: 0, z: 0 } : s.underlay,
+            variants: s.variants.map((v) =>
+              v.id !== vid
+                ? v
+                : {
+                    ...v,
+                    fixtures: [...v.fixtures.filter((f) => f.type !== 'door' && f.type !== 'window'), ...openings].map((f) => clampIntoRoom(f, r.room)),
+                  },
+            ),
+          }))
+        },
+        // Fotos → Einrichtung. Türen und Fenster aus der Skizze bleiben.
+        applyFixtures: (r) => {
+          const vid = get()._detectedVariant()
+          const room = get().room
+          const items = r.fixtures.map((d) => clampIntoRoom(makeFixture(d.type, pick(d)), room))
+          set((s) => ({
+            variants: s.variants.map((v) =>
+              v.id !== vid ? v : { ...v, fixtures: [...v.fixtures.filter((f) => f.type === 'door' || f.type === 'window'), ...items] },
+            ),
+          }))
+        },
+        detectedOpenings: () => (get().variants.find((v) => v.name === 'Aus Bildern')?.fixtures ?? []).filter((f) => f.type === 'door' || f.type === 'window'),
         removeImage: (id) =>
           set((s) => ({
             images: s.images.filter((i) => i.id !== id),

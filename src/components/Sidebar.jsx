@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { analyzeImages, aiMode, getApiKey, setApiKey } from '../ai'
+import { analyzeSketches, analyzePhotos, aiMode, getApiKey, setApiKey } from '../ai'
 import { useStore, useActiveVariant } from '../store'
 import { CATALOG } from '../catalog'
 import { checkPlan } from '../geometry'
@@ -73,128 +73,106 @@ function RoomSection() {
   )
 }
 
-function UploadSection() {
-  const images = useStore((s) => s.images)
-  const addImage = useStore((s) => s.addImage)
+function ImageList({ kind }) {
+  const all = useStore((s) => s.images)
+  const images = all.filter((i) => (i.kind ?? 'photo') === kind)
   const removeImage = useStore((s) => s.removeImage)
+  const setImageKind = useStore((s) => s.setImageKind)
   const underlay = useStore((s) => s.underlay)
   const setUnderlay = useStore((s) => s.setUnderlay)
   const wallPhotos = useStore((s) => s.wallPhotos)
   const setWallPhoto = useStore((s) => s.setWallPhoto)
-  const room = useStore((s) => s.room)
-  const autoDetect = useStore((s) => s.autoDetect)
-  const input = useRef()
-  const detect = useDetect()
-
-  const onFiles = async (files) => {
-    let added = 0
-    for (const f of files) {
-      if (!f.type.startsWith('image/')) continue
-      addImage(await readImage(f))
-      added++
-    }
-    if (added && autoDetect) detect.run()
-  }
-
+  if (!images.length) return null
   return (
-    <details open>
-      <summary>Fotos &amp; Skizzen</summary>
-      <div
-        className="drop"
-        onClick={() => input.current.click()}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault()
-          onFiles(e.dataTransfer.files)
-        }}
-      >
-        Bilder hierher ziehen oder klicken
-        <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => onFiles(e.target.files)} />
-      </div>
-      {images.length > 0 && (
-        <ul className="thumbs">
-          {images.map((img) => (
-            <li key={img.id}>
-              <img src={img.dataUrl} alt={img.name} />
-              <div className="thumbmeta">
-                <span title={img.name}>{img.name}</span>
-                <div className="row">
-                  <button className={underlay.imageId === img.id ? 'on' : ''} onClick={() => setUnderlay({ imageId: underlay.imageId === img.id ? null : img.id })}>
-                    Als Grundriss
-                  </button>
-                  <select value={Object.entries(wallPhotos).find(([, v]) => v === img.id)?.[0] ?? ''} onChange={(e) => {
+    <ul className="thumbs">
+      {images.map((img) => (
+        <li key={img.id}>
+          <img src={img.dataUrl} alt={img.name} />
+          <div className="thumbmeta">
+            <span title={img.name}>{img.name}</span>
+            <div className="row">
+              {kind === 'sketch' ? (
+                <button className={underlay.imageId === img.id ? 'on' : ''} onClick={() => setUnderlay({ imageId: underlay.imageId === img.id ? null : img.id })}>
+                  Unterlegen
+                </button>
+              ) : (
+                <select
+                  value={Object.entries(wallPhotos).find(([, v]) => v === img.id)?.[0] ?? ''}
+                  onChange={(e) => {
                     for (const [k, v] of Object.entries(wallPhotos)) if (v === img.id) setWallPhoto(k, null)
                     if (e.target.value) setWallPhoto(e.target.value, img.id)
-                  }}>
-                    <option value="">An Wand…</option>
-                    {WALLS.map(([k, n]) => (
-                      <option key={k} value={k}>{n}</option>
-                    ))}
-                  </select>
-                  <button className="danger" title="Entfernen" onClick={() => removeImage(img.id)}>✕</button>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      <AiPanel detect={detect} />
-      {underlay.imageId && (
-        <div className="sub">
-          <p className="hint">Grundriss-Skizze kalibrieren: Gib an, wie breit die Skizze in Wirklichkeit ist, und verschiebe sie, bis die Wände übereinanderliegen.</p>
-          <div className="grid3">
-            <Num label="Breite real" value={underlay.widthCm} onChange={(v) => setUnderlay({ widthCm: Math.max(10, v) })} />
-            <Num label="Versatz X" value={underlay.x} min={-1000} onChange={(v) => setUnderlay({ x: v })} />
-            <Num label="Versatz Z" value={underlay.z} min={-1000} onChange={(v) => setUnderlay({ z: v })} />
+                  }}
+                >
+                  <option value="">An Wand…</option>
+                  {WALLS.map(([k, n]) => (
+                    <option key={k} value={k}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button title={kind === 'sketch' ? 'Ist eigentlich ein Foto' : 'Ist eigentlich eine Skizze'} onClick={() => setImageKind(img.id, kind === 'sketch' ? 'photo' : 'sketch')}>
+                {kind === 'sketch' ? '→ Fotos' : '→ Skizzen'}
+              </button>
+              <button className="danger" title="Entfernen" onClick={() => removeImage(img.id)}>
+                ✕
+              </button>
+            </div>
           </div>
-          <label className="field">
-            <span>Deckkraft</span>
-            <input type="range" min="0.1" max="1" step="0.05" value={underlay.opacity} onChange={(e) => setUnderlay({ opacity: Number(e.target.value) })} />
-          </label>
-          <button onClick={() => setUnderlay({ widthCm: room.width, x: 0, z: 0 })}>An Raumbreite anpassen</button>
-        </div>
-      )}
-    </details>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-function useDetect() {
-  const setAi = useStore((s) => s.setAi)
-  const ctl = useRef(null)
-  const run = async () => {
-    ctl.current?.abort()
-    const c = new AbortController()
-    ctl.current = c
-    const images = useStore.getState().images
-    if (!images.length) return
-    setAi({ state: 'running', text: 'Claude analysiert die Bilder… (kann bis zu einer Minute dauern)' })
-    try {
-      const r = await analyzeImages(images, { signal: c.signal })
-      if (c.signal.aborted) return
-      useStore.getState().applyDetected(r)
-      const n = r.fixtures.length
-      setAi({
-        state: 'done',
-        text: `Raum ${r.room.width} × ${r.room.length} cm erkannt, ${n} Objekt${n === 1 ? '' : 'e'} platziert (Sicherheit: ${r.confidence || 'unbekannt'}). Als Variante „Aus Bildern“ angelegt.`,
-        notes: r.notes,
-      })
-    } catch (e) {
-      if (e?.code === 'cancelled' || e?.name === 'AbortError') return setAi({ state: 'idle', text: '' })
-      setAi({ state: 'error', text: e?.message || String(e) })
-    }
-  }
-  const stop = () => {
-    ctl.current?.abort()
-    setAi({ state: 'idle', text: '' })
-  }
-  return { run, stop }
+function DropZone({ kind, onFiles, children }) {
+  const input = useRef()
+  return (
+    <div
+      className="drop"
+      onClick={() => input.current.click()}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault()
+        onFiles(e.dataTransfer.files, kind)
+      }}
+    >
+      {children}
+      <input ref={input} type="file" accept="image/*" multiple hidden data-kind={kind} onChange={(e) => onFiles(e.target.files, kind)} />
+    </div>
+  )
 }
 
-function AiPanel({ detect }) {
-  const ai = useStore((s) => s.ai)
-  const images = useStore((s) => s.images)
+function Status({ st, onStop, onRun, runLabel, canRun }) {
+  return (
+    <div className={'ai ' + st.state}>
+      {st.state === 'running' ? (
+        <div className="row">
+          <span className="spinner" /> <span className="aitext">{st.text}</span>
+          <button onClick={onStop}>Stopp</button>
+        </div>
+      ) : (
+        <>
+          {st.text && <p className="aitext">{st.text}</p>}
+          {st.notes && <p className="hint">Hinweis von Claude: {st.notes}</p>}
+          {canRun && <button onClick={onRun}>{runLabel}</button>}
+        </>
+      )}
+    </div>
+  )
+}
+
+function UploadSection() {
+  const addImage = useStore((s) => s.addImage)
+  const underlay = useStore((s) => s.underlay)
+  const setUnderlay = useStore((s) => s.setUnderlay)
+  const room = useStore((s) => s.room)
   const autoDetect = useStore((s) => s.autoDetect)
   const toggle = useStore((s) => s.toggle)
+  const ai = useStore((s) => s.ai)
+  const nSketch = useStore((s) => s.images.filter((i) => i.kind === 'sketch').length)
+  const nPhoto = useStore((s) => s.images.filter((i) => (i.kind ?? 'photo') === 'photo').length)
+  const detect = useDetect()
   const [mode, setMode] = useState(undefined)
   const [key, setKey] = useState(getApiKey())
   useEffect(() => {
@@ -205,16 +183,26 @@ function AiPanel({ detect }) {
     }
   }, [key])
 
+  const onFiles = async (files, kind) => {
+    let added = 0
+    for (const f of files) {
+      if (!f.type.startsWith('image/')) continue
+      addImage(await readImage(f), kind)
+      added++
+    }
+    if (!added || !autoDetect || !mode) return
+    if (kind === 'sketch') detect.sketches()
+    else detect.photos()
+  }
+
   return (
-    <div className={'ai ' + ai.state}>
-      <div className="aihead">
-        <strong>Automatisch erkennen</strong>
-        <label className="check">
-          <input type="checkbox" checked={autoDetect} onChange={() => toggle('autoDetect')} /> beim Hochladen
-        </label>
-      </div>
+    <details open>
+      <summary>Skizzen &amp; Fotos</summary>
+      <label className="check">
+        <input type="checkbox" checked={autoDetect} onChange={() => toggle('autoDetect')} /> Beim Hochladen automatisch von Claude erkennen lassen
+      </label>
       {mode === null && (
-        <div>
+        <div className="sub">
           <p className="hint">Für die Erkennung außerhalb von Claude wird ein Anthropic-API-Key gebraucht. Er bleibt nur in diesem Browser.</p>
           <input
             type="password"
@@ -228,23 +216,103 @@ function AiPanel({ detect }) {
           />
         </div>
       )}
-      {ai.state === 'running' ? (
-        <div className="row">
-          <span className="spinner" /> <span className="aitext">{ai.text}</span>
-          <button onClick={detect.stop}>Stopp</button>
+
+      <h4>1. Skizzen → Grundriss</h4>
+      <DropZone kind="sketch" onFiles={onFiles}>
+        Skizze oder Grundriss hierher ziehen
+        <small>Raummaße, Türen und Fenster werden daraus erstellt. Maße einzeichnen!</small>
+      </DropZone>
+      <ImageList kind="sketch" />
+      <Status st={ai.sketch} onStop={() => detect.stop('sketch')} onRun={detect.sketches} canRun={!!mode && nSketch > 0} runLabel="Grundriss aus Skizzen erstellen" />
+      {underlay.imageId && (
+        <div className="sub">
+          <p className="hint">Unterlegte Skizze kalibrieren: reale Breite angeben und verschieben, bis die Wände übereinanderliegen.</p>
+          <div className="grid3">
+            <Num label="Breite real" value={underlay.widthCm} onChange={(v) => setUnderlay({ widthCm: Math.max(10, v) })} />
+            <Num label="Versatz X" value={underlay.x} min={-1000} onChange={(v) => setUnderlay({ x: v })} />
+            <Num label="Versatz Z" value={underlay.z} min={-1000} onChange={(v) => setUnderlay({ z: v })} />
+          </div>
+          <label className="field">
+            <span>Deckkraft</span>
+            <input type="range" min="0.1" max="1" step="0.05" value={underlay.opacity} onChange={(e) => setUnderlay({ opacity: Number(e.target.value) })} />
+          </label>
+          <button onClick={() => setUnderlay({ widthCm: room.width, x: 0, z: 0 })}>An Raumbreite anpassen</button>
         </div>
-      ) : (
-        <>
-          {ai.text && <p className="aitext">{ai.text}</p>}
-          {ai.notes && <p className="hint">Hinweis von Claude: {ai.notes}</p>}
-          {images.length > 0 && mode && (
-            <button onClick={detect.run}>{ai.state === 'done' ? 'Nochmal erkennen' : 'Grundriss & Objekte erkennen'}</button>
-          )}
-        </>
       )}
-      <p className="hint">Erkennt Raummaße und Objekte aus Fotos und Skizzen. Mit eingezeichneten Maßen wird es genauer. Das Ergebnis landet als eigene Variante, deine bisherige Planung bleibt erhalten.</p>
-    </div>
+
+      <h4>2. Fotos → Einrichtung</h4>
+      <DropZone kind="photo" onFiles={onFiles}>
+        Fotos vom Bad hierher ziehen
+        <small>WC, Dusche, Waschtisch usw. werden erkannt und im Grundriss platziert.</small>
+      </DropZone>
+      <ImageList kind="photo" />
+      <Status st={ai.photo} onStop={() => detect.stop('photo')} onRun={detect.photos} canRun={!!mode && nPhoto > 0} runLabel="Objekte aus Fotos erkennen" />
+      <p className="hint">Ergebnisse landen in der Variante „Aus Bildern“, deine anderen Varianten bleiben unverändert. Ändert sich der Grundriss, werden die Fotos automatisch neu ausgewertet.</p>
+    </details>
   )
+}
+
+function useDetect() {
+  const setAi = useStore((s) => s.setAi)
+  const ctl = useRef({})
+  const begin = (kind) => {
+    ctl.current[kind]?.abort()
+    const c = new AbortController()
+    ctl.current[kind] = c
+    return c
+  }
+  const fail = (kind, e) => {
+    if (e?.code === 'cancelled' || e?.name === 'AbortError') return setAi(kind, { state: 'idle', text: '' })
+    setAi(kind, { state: 'error', text: e?.message || String(e) })
+  }
+  const photos = async () => {
+    const st = useStore.getState()
+    const imgs = st.images.filter((i) => (i.kind ?? 'photo') === 'photo')
+    if (!imgs.length) return
+    const c = begin('photo')
+    setAi('photo', { state: 'running', text: 'Claude sucht Objekte auf den Fotos… (bis zu einer Minute)' })
+    try {
+      const r = await analyzePhotos(imgs, st.room, st.detectedOpenings(), { signal: c.signal })
+      if (c.signal.aborted) return
+      useStore.getState().applyFixtures(r)
+      const n = r.fixtures.length
+      setAi('photo', {
+        state: 'done',
+        text: `${n} Objekt${n === 1 ? '' : 'e'} erkannt und platziert (Sicherheit: ${r.confidence || 'unbekannt'}).`,
+        notes: r.notes,
+      })
+    } catch (e) {
+      fail('photo', e)
+    }
+  }
+  const sketches = async () => {
+    const imgs = useStore.getState().images.filter((i) => i.kind === 'sketch')
+    if (!imgs.length) return
+    const c = begin('sketch')
+    setAi('sketch', { state: 'running', text: 'Claude liest den Grundriss aus der Skizze… (bis zu einer Minute)' })
+    try {
+      const r = await analyzeSketches(imgs, { signal: c.signal })
+      if (c.signal.aborted) return
+      useStore.getState().applyRoom(r)
+      const doors = r.openings.filter((o) => o.type === 'door').length
+      const wins = r.openings.length - doors
+      setAi('sketch', {
+        state: 'done',
+        text: `Raum ${r.room.width} × ${r.room.length} × ${r.room.height} cm, ${doors} Tür${doors === 1 ? '' : 'en'}, ${wins} Fenster (Sicherheit: ${r.confidence || 'unbekannt'}).`,
+        notes: r.notes,
+      })
+      // Neuer Grundriss → Fotos neu einordnen
+      const st = useStore.getState()
+      if (st.autoDetect && st.images.some((i) => (i.kind ?? 'photo') === 'photo')) photos()
+    } catch (e) {
+      fail('sketch', e)
+    }
+  }
+  const stop = (kind) => {
+    ctl.current[kind]?.abort()
+    setAi(kind, { state: 'idle', text: '' })
+  }
+  return { sketches, photos, stop }
 }
 
 function CatalogSection() {

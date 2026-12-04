@@ -48,26 +48,56 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([arr], { type: mime })
 }
 
-function buildPrompt(images) {
-  const types = CATALOG.map((c) => `- ${c.type}: ${c.name} (Standard ${c.w}×${c.d}×${c.h} cm)`).join('\n')
-  const list = images.map((img, i) => `Bild ${i + 1}: Dateiname "${img.name}"`).join('\n')
-  return `Du hilfst bei der Planung einer Badsanierung. Die angehängten Bilder zeigen dasselbe Badezimmer: Fotos und/oder handgezeichnete Skizzen bzw. Grundrisse, eventuell mit Maßangaben.
-
-${list}
-
-Aufgabe: Leite einen rechteckigen Grundriss und die vorhandenen Einrichtungsgegenstände ab.
-- Nutze eingezeichnete Maße, wenn vorhanden (Angaben in m, cm oder mm in cm umrechnen). Sonst schätze anhand von Standardgrößen (Fliesen meist 30×60 oder 60×60 cm, WC ca. 37 cm breit, Tür meist 80 cm, Raumhöhe meist 250 cm).
-- Koordinatensystem in der Draufsicht: Ursprung = linke obere Ecke des Raums. x läuft nach rechts (0 bis width), z nach unten (0 bis length). Bei einem Foto: wähle die Wand gegenüber der Kamera als obere Wand (z = 0).
-- x und z sind der MITTELPUNKT der Grundfläche des Objekts in cm.
+const COORDS = `Koordinatensystem in der Draufsicht: Ursprung = linke obere Ecke des Raums. x läuft nach rechts (0 bis width), z nach unten (0 bis length). Alle Werte in cm.
+- x und z sind der MITTELPUNKT der Grundfläche des Objekts.
 - rot gibt an, an welcher Wand das Objekt mit dem Rücken steht: 0 = obere Wand (schaut nach unten), 1 = linke Wand (schaut nach rechts), 2 = untere Wand (schaut nach oben), 3 = rechte Wand (schaut nach links).
-- w = Breite entlang der Wand, d = Tiefe in den Raum (cm). Bei Türen und Fenstern d = 4.
+- w = Breite entlang der Wand, d = Tiefe in den Raum. Bei Türen und Fenstern d = 4.`
+
+const imgList = (images, label) => images.map((img, i) => `${label} ${i + 1}: Dateiname "${img.name}"`).join('\n')
+
+function sketchPrompt(images) {
+  return `Du hilfst bei der Planung einer Badsanierung. Die angehängten Bilder sind Skizzen bzw. Grundrisse desselben Badezimmers (handgezeichnet oder als Plan), meist mit Maßangaben.
+
+${imgList(images, 'Skizze')}
+
+Aufgabe: Bestimme NUR den Grundriss: Raummaße (rechteckig) sowie Lage von Türen und Fenstern. Einrichtungsgegenstände (WC, Dusche usw.) werden separat aus Fotos erkannt, lass sie hier weg.
+- Nutze die eingezeichneten Maße (m, cm oder mm in cm umrechnen). Fehlt ein Maß, schätze es aus den Proportionen der Skizze. Raumhöhe ohne Angabe: 250.
+- Ist der Raum nicht rechteckig, nimm das umschließende Rechteck und erwähne das in notes.
+- ${COORDS.replace(/\n/g, '\n- ')}
+- Erlaubte Typen für openings: door (Tür, Standard 80 breit), window (Fenster, Standard 80 breit, Brüstung 110).
+
+Antworte NUR mit JSON in genau dieser Form:
+{"room":{"width":220,"length":300,"height":250},"openings":[{"type":"door","x":218,"z":160,"rot":3,"w":80,"d":4}],"floorplanImage":1,"confidence":"mittel","notes":"Kurze Hinweise auf Deutsch, was unsicher ist"}
+floorplanImage = Nummer der Skizze, die den Grundriss am besten in Draufsicht zeigt. confidence = "hoch", "mittel" oder "niedrig".`
+}
+
+function photoPrompt(images, room, openings) {
+  const types = CATALOG.filter((c) => c.type !== 'door' && c.type !== 'window')
+    .map((c) => `- ${c.type}: ${c.name} (Standard ${c.w}×${c.d}×${c.h} cm)`)
+    .join('\n')
+  const ops = openings.length
+    ? openings.map((o) => `- ${o.name} bei x=${Math.round(o.x)}, z=${Math.round(o.z)}, rot=${o.rot}, Breite ${o.w}`).join('\n')
+    : '- keine bekannt'
+  return `Du hilfst bei der Planung einer Badsanierung. Die angehängten Bilder sind Fotos desselben Badezimmers.
+
+${imgList(images, 'Foto')}
+
+Der Grundriss ist bereits bekannt: Raum ${room.width} cm breit (x), ${room.length} cm lang (z), ${room.height} cm hoch.
+Türen und Fenster:
+${ops}
+
+Aufgabe: Erkenne die Einrichtungsgegenstände auf den Fotos und platziere sie in diesem Grundriss.
+- Nutze Türen und Fenster als Orientierung, um zu bestimmen, an welcher Wand ein Objekt steht. Ohne Anhaltspunkt: die Wand gegenüber der Kamera ist die obere Wand (z = 0).
+- Schätze Größen anhand von Standardmaßen und Fliesenformaten (meist 30×60 oder 60×60 cm). Jedes Objekt nur einmal, auch wenn es auf mehreren Fotos zu sehen ist.
+- Objekte müssen vollständig im Raum liegen und dürfen sich nicht überschneiden (Unterschrank unter Waschtisch ist erlaubt).
+- ${COORDS.replace(/\n/g, '\n- ')}
 - Erlaubte Typen:
 ${types}
 Ignoriere Dinge, die zu keinem Typ passen (oder nenne sie in notes).
 
 Antworte NUR mit JSON in genau dieser Form:
-{"room":{"width":220,"length":300,"height":250},"fixtures":[{"type":"wc","x":40,"z":28,"rot":0,"w":37,"d":55}],"floorplanImage":1,"confidence":"mittel","notes":"Kurze Hinweise auf Deutsch, was unsicher ist"}
-floorplanImage = Nummer des Bildes, das eine Draufsicht/Grundriss-Skizze ist, sonst null. confidence = "hoch", "mittel" oder "niedrig".`
+{"fixtures":[{"type":"wc","x":40,"z":28,"rot":0,"w":37,"d":55}],"confidence":"mittel","notes":"Kurze Hinweise auf Deutsch, was unsicher ist"}
+confidence = "hoch", "mittel" oder "niedrig".`
 }
 
 function parseJson(text) {
@@ -114,25 +144,18 @@ const ERR = {
   refused: 'Die Anfrage wurde abgelehnt.',
 }
 
-export async function analyzeImages(images, { signal } = {}) {
-  const imgs = images.slice(-5) // höchstens die letzten 5 Bilder
-  const prompt = buildPrompt(imgs)
+async function ask(images, prompt, signal) {
   const mode = await aiMode()
   if (!mode) throw new Error('Keine Bilderkennung verfügbar. Lokal bitte einen Anthropic-API-Key hinterlegen.')
-  let result
-  if (mode === 'claude') {
-    const sample = await getSample()
-    const lim = await sample.limits()
-    try {
-      result = await sample.json(prompt, { images: imgs.slice(-lim.images.maxCount).map((i) => dataUrlToBlob(i.dataUrl)), signal, cache: false })
-    } catch (e) {
-      if (e?.code === 'cancelled') throw e
-      throw new Error(ERR[e?.code] || e?.message || 'Bilderkennung fehlgeschlagen.')
-    }
-  } else {
-    result = await viaApi(imgs, prompt, signal)
+  if (mode === 'api') return viaApi(images, prompt, signal)
+  const sample = await getSample()
+  const lim = await sample.limits()
+  try {
+    return await sample.json(prompt, { images: images.slice(-lim.images.maxCount).map((i) => dataUrlToBlob(i.dataUrl)), signal, cache: false })
+  } catch (e) {
+    if (e?.code === 'cancelled') throw e
+    throw new Error(ERR[e?.code] || e?.message || 'Bilderkennung fehlgeschlagen.')
   }
-  return normalize(result, imgs)
 }
 
 const num = (v, def, min, max) => {
@@ -140,16 +163,9 @@ const num = (v, def, min, max) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def
 }
 
-// Antwort prüfen und auf sinnvolle Werte begrenzen.
-export function normalize(r, imgs) {
-  const room = {
-    width: Math.round(num(r?.room?.width, 220, 80, 1500)),
-    length: Math.round(num(r?.room?.length, 300, 80, 1500)),
-    height: Math.round(num(r?.room?.height, 250, 180, 400)),
-  }
-  const types = new Set(CATALOG.map((c) => c.type))
-  const fixtures = (Array.isArray(r?.fixtures) ? r.fixtures : [])
-    .filter((f) => types.has(f?.type))
+function cleanFixtures(list, room, allowed) {
+  return (Array.isArray(list) ? list : [])
+    .filter((f) => allowed.has(f?.type))
     .slice(0, 30)
     .map((f) => ({
       type: f.type,
@@ -159,13 +175,35 @@ export function normalize(r, imgs) {
       w: f.w != null ? Math.round(num(f.w, 60, 2, 400)) : undefined,
       d: f.d != null ? Math.round(num(f.d, 50, 2, 400)) : undefined,
     }))
+}
+
+const meta = (r) => ({
+  confidence: typeof r?.confidence === 'string' ? r.confidence.slice(0, 20) : '',
+  notes: typeof r?.notes === 'string' ? r.notes.slice(0, 600) : '',
+})
+
+// Skizzen → Raummaße, Türen, Fenster
+export async function analyzeSketches(sketches, { signal } = {}) {
+  const imgs = sketches.slice(-5)
+  const r = await ask(imgs, sketchPrompt(imgs), signal)
+  const room = {
+    width: Math.round(num(r?.room?.width, 220, 80, 1500)),
+    length: Math.round(num(r?.room?.length, 300, 80, 1500)),
+    height: Math.round(num(r?.room?.height, 250, 180, 400)),
+  }
   const fpIdx = Number(r?.floorplanImage)
-  const floorplanImageId = Number.isInteger(fpIdx) && imgs[fpIdx - 1] ? imgs[fpIdx - 1].id : null
   return {
     room,
-    fixtures,
-    floorplanImageId,
-    confidence: typeof r?.confidence === 'string' ? r.confidence.slice(0, 20) : '',
-    notes: typeof r?.notes === 'string' ? r.notes.slice(0, 600) : '',
+    openings: cleanFixtures(r?.openings, room, new Set(['door', 'window'])),
+    floorplanImageId: Number.isInteger(fpIdx) && imgs[fpIdx - 1] ? imgs[fpIdx - 1].id : imgs[0]?.id ?? null,
+    ...meta(r),
   }
+}
+
+// Fotos → Einrichtungsgegenstände im bekannten Grundriss
+export async function analyzePhotos(photos, room, openings, { signal } = {}) {
+  const imgs = photos.slice(-5)
+  const r = await ask(imgs, photoPrompt(imgs, room, openings), signal)
+  const allowed = new Set(CATALOG.map((c) => c.type).filter((t) => t !== 'door' && t !== 'window'))
+  return { fixtures: cleanFixtures(r?.fixtures, room, allowed), ...meta(r) }
 }

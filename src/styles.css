@@ -65,6 +65,7 @@ h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; color: var(
   border: 2px dashed #c6ccd3; border-radius: 8px; padding: 18px; text-align: center;
   color: var(--muted); cursor: pointer; margin: 6px 0;
 }
+.drop small { display: block; font-size: 11px; margin-top: 4px; }
 .drop:hover { border-color: var(--accent); color: var(--accent); }
 .thumbs { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
 .thumbs li { display: flex; gap: 8px; align-items: center; }
@@ -111,3 +112,5 @@ h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; color: var(
 .spinner { width: 14px; height: 14px; border: 2px solid #c9bdf5; border-top-color: #6a4fd8; border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.sub .key { width: 100%; padding: 5px 6px; border: 1px solid var(--line); border-radius: 5px; }
+.ai:not(.running):not(.done):not(.error):not(:has(button)) { display: none; }

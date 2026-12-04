@@ -5,8 +5,10 @@ Web-Tool, um eine Bad-Sanierung als 3D-Raum zu planen: Raummaße eingeben, Fotos
 ## Funktionen (MVP)
 
 - **Raum aus Maßen**: Breite, Länge und Höhe in cm eingeben; der Raum wird live in 3D aufgebaut.
-- **Automatische Erkennung**: Beim Hochladen analysiert Claude die Bilder und erstellt Raummaße und Objekte als neue Variante „Aus Bildern“ (die bisherige Planung bleibt erhalten). In der Claude-Ansicht läuft das ohne Einrichtung; lokal wird ein Anthropic-API-Key im Browser hinterlegt.
-- **Fotos & Skizzen**: Bilder hochladen (Drag & Drop). Eine Skizze kann als **Grundriss-Unterlage** auf den Boden gelegt und auf echte Maße kalibriert werden; Fotos lassen sich als Referenz auf eine **Wand** legen.
+- **Automatische Erkennung (Claude)**, getrennt nach Bildart:
+  - **Skizzen → Grundriss**: Raummaße, Türen und Fenster werden aus Skizzen/Grundrissen gelesen; die Skizze wird unterlegt.
+  - **Fotos → Einrichtung**: WC, Dusche, Waschtisch usw. werden auf Fotos erkannt und im bekannten Grundriss platziert. Ändert sich der Grundriss, werden die Fotos neu eingeordnet.
+  - Ergebnisse landen in der Variante „Aus Bildern“. In der Claude-Ansicht ohne Einrichtung; lokal mit eigenem Anthropic-API-Key im Browser.
 - **Objekte**: WC, Waschtisch, Doppelwaschtisch, Dusche, Badewanne, Unterschrank, Hochschrank, Waschmaschine, Handtuchheizkörper, Spiegel, Tür, Fenster. Per Maus verschieben (rastet an Wänden ein), drehen (R), duplizieren (Strg+D), löschen (Entf), Maße/Farbe/Preis anpassen.
 - **Prüfung**: Kollisionen und **Bewegungsflächen** vor WC, Dusche, Waschtisch usw. (Richtwerte nach DIN 18011, editierbar) werden geprüft und farbig angezeigt.
 - **Fliesen & Farben**: Boden- und Wandfliesen (Farbe, Fuge, Format, Fliesenhöhe) und Wandfarbe live ändern.
