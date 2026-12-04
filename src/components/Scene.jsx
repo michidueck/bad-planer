@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { Canvas, useThree } from '@react-three/fiber'
-import { OrbitControls, Html } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
 import { useStore, useActiveVariant } from '../store'
 import { clearanceRect, footprint, checkPlan } from '../geometry'
 import Room from './Room'
@@ -14,6 +14,40 @@ const drag = { id: null, offX: 0, offZ: 0 }
 function hitFloor(ray) {
   const p = new THREE.Vector3()
   return ray.intersectPlane(floorPlane, p) ? p : null
+}
+
+// Beschriftung als Sprite (Canvas-Textur), damit keine DOM-Elemente in der Szene hängen.
+function Label({ text, selected, position }) {
+  const { tex, aspect } = useMemo(() => {
+    const c = document.createElement('canvas')
+    const g = c.getContext('2d')
+    const font = '500 36px system-ui, sans-serif'
+    g.font = font
+    const w = Math.ceil(g.measureText(text).width) + 28
+    c.width = w
+    c.height = 56
+    g.font = font
+    g.fillStyle = selected ? '#2f7cf6' : 'rgba(255,255,255,0.92)'
+    g.strokeStyle = selected ? '#2f7cf6' : '#d5d9de'
+    g.lineWidth = 2
+    g.beginPath()
+    g.roundRect(1, 1, w - 2, 54, 10)
+    g.fill()
+    g.stroke()
+    g.fillStyle = selected ? '#fff' : '#333'
+    g.textBaseline = 'middle'
+    g.fillText(text, 14, 29)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    return { tex: t, aspect: w / 56 }
+  }, [text, selected])
+  useEffect(() => () => tex.dispose(), [tex])
+  const h = 0.11
+  return (
+    <sprite position={position} scale={[h * aspect, h, 1]} raycast={() => null} renderOrder={10}>
+      <spriteMaterial map={tex} depthTest={false} transparent toneMapped={false} />
+    </sprite>
+  )
 }
 
 function Fixture({ f, issueIds }) {
@@ -48,9 +82,7 @@ function Fixture({ f, issueIds }) {
         </mesh>
       )}
       {(showLabels || selected) && (
-        <Html position={[M(f.x), M(f.elev + f.h) + 0.12, M(f.z)]} center distanceFactor={6} style={{ pointerEvents: 'none' }}>
-          <div className={'label' + (selected ? ' sel' : '')}>{f.name}</div>
-        </Html>
+        <Label text={f.name} selected={selected} position={[M(f.x), M(f.elev + f.h) + 0.14, M(f.z)]} />
       )}
     </group>
   )

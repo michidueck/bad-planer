@@ -81,3 +81,13 @@ export function snapToWalls(f, room, threshold = 12) {
   if (Math.abs(room.length - fp.z1) < threshold) z += room.length - fp.z1
   return { x, z }
 }
+
+export function clampIntoRoom(f, room) {
+  const nf = { ...f }
+  const fp = footprint(nf)
+  if (fp.x0 < 0) nf.x -= fp.x0
+  if (fp.z0 < 0) nf.z -= fp.z0
+  if (fp.x1 > room.width) nf.x -= fp.x1 - room.width
+  if (fp.z1 > room.length) nf.z -= fp.z1 - room.length
+  return nf
+}

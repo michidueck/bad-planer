@@ -3,11 +3,23 @@ import Scene from './components/Scene'
 import Sidebar from './components/Sidebar'
 import { useStore } from './store'
 
-function download(name, href) {
+// In der Claude-Ansicht über die Download-Funktion der Plattform, sonst klassisch per Link.
+async function saveFile(name, blob) {
+  const dl = window.claude?.use ? await window.claude.use('downloads').catch(() => null) : null
+  if (dl) {
+    try {
+      await dl.save({ filename: name, data: blob })
+    } catch (e) {
+      if (e?.code !== 'declined') console.warn('Download fehlgeschlagen', e)
+    }
+    return
+  }
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
-  a.href = href
+  a.href = url
   a.download = name
   a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function Toolbar() {
@@ -27,10 +39,7 @@ function Toolbar() {
   }
 
   const saveJson = () => {
-    const blob = new Blob([JSON.stringify(s.exportProject())], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    download('bad-planung.json', url)
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    saveFile('bad-planung.json', new Blob([JSON.stringify(s.exportProject())], { type: 'application/json' }))
   }
   const loadJson = async (file) => {
     try {
@@ -42,7 +51,7 @@ function Toolbar() {
   }
   const screenshot = () => {
     const canvas = document.querySelector('.viewport canvas')
-    if (canvas) download('bad-ansicht.png', canvas.toDataURL('image/png'))
+    canvas?.toBlob((b) => b && saveFile('bad-ansicht.png', b), 'image/png')
   }
 
   return (

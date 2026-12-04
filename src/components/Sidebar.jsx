@@ -1,4 +1,5 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { analyzeImages, aiMode, getApiKey, setApiKey } from '../ai'
 import { useStore, useActiveVariant } from '../store'
 import { CATALOG } from '../catalog'
 import { checkPlan } from '../geometry'
@@ -81,13 +82,18 @@ function UploadSection() {
   const wallPhotos = useStore((s) => s.wallPhotos)
   const setWallPhoto = useStore((s) => s.setWallPhoto)
   const room = useStore((s) => s.room)
+  const autoDetect = useStore((s) => s.autoDetect)
   const input = useRef()
+  const detect = useDetect()
 
   const onFiles = async (files) => {
+    let added = 0
     for (const f of files) {
       if (!f.type.startsWith('image/')) continue
       addImage(await readImage(f))
+      added++
     }
+    if (added && autoDetect) detect.run()
   }
 
   return (
@@ -132,6 +138,7 @@ function UploadSection() {
           ))}
         </ul>
       )}
+      <AiPanel detect={detect} />
       {underlay.imageId && (
         <div className="sub">
           <p className="hint">Grundriss-Skizze kalibrieren: Gib an, wie breit die Skizze in Wirklichkeit ist, und verschiebe sie, bis die Wände übereinanderliegen.</p>
@@ -148,6 +155,95 @@ function UploadSection() {
         </div>
       )}
     </details>
+  )
+}
+
+function useDetect() {
+  const setAi = useStore((s) => s.setAi)
+  const ctl = useRef(null)
+  const run = async () => {
+    ctl.current?.abort()
+    const c = new AbortController()
+    ctl.current = c
+    const images = useStore.getState().images
+    if (!images.length) return
+    setAi({ state: 'running', text: 'Claude analysiert die Bilder… (kann bis zu einer Minute dauern)' })
+    try {
+      const r = await analyzeImages(images, { signal: c.signal })
+      if (c.signal.aborted) return
+      useStore.getState().applyDetected(r)
+      const n = r.fixtures.length
+      setAi({
+        state: 'done',
+        text: `Raum ${r.room.width} × ${r.room.length} cm erkannt, ${n} Objekt${n === 1 ? '' : 'e'} platziert (Sicherheit: ${r.confidence || 'unbekannt'}). Als Variante „Aus Bildern“ angelegt.`,
+        notes: r.notes,
+      })
+    } catch (e) {
+      if (e?.code === 'cancelled' || e?.name === 'AbortError') return setAi({ state: 'idle', text: '' })
+      setAi({ state: 'error', text: e?.message || String(e) })
+    }
+  }
+  const stop = () => {
+    ctl.current?.abort()
+    setAi({ state: 'idle', text: '' })
+  }
+  return { run, stop }
+}
+
+function AiPanel({ detect }) {
+  const ai = useStore((s) => s.ai)
+  const images = useStore((s) => s.images)
+  const autoDetect = useStore((s) => s.autoDetect)
+  const toggle = useStore((s) => s.toggle)
+  const [mode, setMode] = useState(undefined)
+  const [key, setKey] = useState(getApiKey())
+  useEffect(() => {
+    let live = true
+    aiMode().then((m) => live && setMode(m))
+    return () => {
+      live = false
+    }
+  }, [key])
+
+  return (
+    <div className={'ai ' + ai.state}>
+      <div className="aihead">
+        <strong>Automatisch erkennen</strong>
+        <label className="check">
+          <input type="checkbox" checked={autoDetect} onChange={() => toggle('autoDetect')} /> beim Hochladen
+        </label>
+      </div>
+      {mode === null && (
+        <div>
+          <p className="hint">Für die Erkennung außerhalb von Claude wird ein Anthropic-API-Key gebraucht. Er bleibt nur in diesem Browser.</p>
+          <input
+            type="password"
+            className="key"
+            placeholder="sk-ant-…"
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value)
+              setApiKey(e.target.value.trim())
+            }}
+          />
+        </div>
+      )}
+      {ai.state === 'running' ? (
+        <div className="row">
+          <span className="spinner" /> <span className="aitext">{ai.text}</span>
+          <button onClick={detect.stop}>Stopp</button>
+        </div>
+      ) : (
+        <>
+          {ai.text && <p className="aitext">{ai.text}</p>}
+          {ai.notes && <p className="hint">Hinweis von Claude: {ai.notes}</p>}
+          {images.length > 0 && mode && (
+            <button onClick={detect.run}>{ai.state === 'done' ? 'Nochmal erkennen' : 'Grundriss & Objekte erkennen'}</button>
+          )}
+        </>
+      )}
+      <p className="hint">Erkennt Raummaße und Objekte aus Fotos und Skizzen. Mit eingezeichneten Maßen wird es genauer. Das Ergebnis landet als eigene Variante, deine bisherige Planung bleibt erhalten.</p>
+    </div>
   )
 }
 

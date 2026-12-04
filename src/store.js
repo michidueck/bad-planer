@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { byType } from './catalog'
-import { footprint, snapToWalls, overlaps, inside } from './geometry'
+import { footprint, snapToWalls, overlaps, inside, clampIntoRoom } from './geometry'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -68,6 +68,7 @@ const initial = () => {
     activeVariant: v0.id,
     showClearance: true,
     showLabels: true,
+    autoDetect: true,
   }
 }
 
@@ -102,7 +103,37 @@ export const useStore = create(
         select: (id) => set({ selectedId: id }),
         setDragging: (dragging) => set({ dragging }),
 
-        addImage: (img) => set((s) => ({ images: [...s.images, { id: uid(), ...img }] })),
+        ai: { state: 'idle', text: '' },
+        setAi: (ai) => set({ ai }),
+        addImage: (img) => {
+          const ni = { id: uid(), ...img }
+          set((s) => ({ images: [...s.images, ni] }))
+          return ni
+        },
+        // Ergebnis der Bilderkennung als neue Variante übernehmen (die bisherige bleibt erhalten).
+        applyDetected: (r) => {
+          const s = get()
+          const cur = s.variants.find((v) => v.id === s.activeVariant)
+          const fixtures = r.fixtures.map((d) => {
+            const extra = { x: d.x, z: d.z, rot: d.rot }
+            if (d.w) extra.w = d.w
+            if (d.d) extra.d = d.d
+            return clampIntoRoom(makeFixture(d.type, extra), r.room)
+          })
+          const nv = {
+            id: uid(),
+            name: 'Aus Bildern',
+            fixtures,
+            materials: cur ? structuredClone(cur.materials) : defaultMaterials(),
+          }
+          set({
+            room: r.room,
+            variants: [...s.variants.filter((v) => v.name !== 'Aus Bildern'), nv],
+            activeVariant: nv.id,
+            selectedId: null,
+            underlay: r.floorplanImageId ? { ...s.underlay, imageId: r.floorplanImageId, widthCm: r.room.width, x: 0, z: 0 } : s.underlay,
+          })
+        },
         removeImage: (id) =>
           set((s) => ({
             images: s.images.filter((i) => i.id !== id),
@@ -129,13 +160,7 @@ export const useStore = create(
               const snapped = Math.round
               let nf = { ...f, x: snapped(x / 5) * 5, z: snapped(z / 5) * 5 }
               nf = { ...nf, ...snapToWalls(nf, room) }
-              // im Raum halten
-              const fp = footprint(nf)
-              if (fp.x0 < 0) nf.x -= fp.x0
-              if (fp.z0 < 0) nf.z -= fp.z0
-              if (fp.x1 > room.width) nf.x -= fp.x1 - room.width
-              if (fp.z1 > room.length) nf.z -= fp.z1 - room.length
-              return nf
+              return clampIntoRoom(nf, room)
             }),
           }))
         },
@@ -211,6 +236,7 @@ export const useStore = create(
         activeVariant: s.activeVariant,
         showClearance: s.showClearance,
         showLabels: s.showLabels,
+        autoDetect: s.autoDetect,
       }),
     },
   ),
