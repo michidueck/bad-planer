@@ -1,12 +1,13 @@
 {
-  "name": "bad-planer",
+  "name": "raum-planer",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
