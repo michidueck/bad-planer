@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import Scene from './components/Scene'
 import Plan2D from './components/Plan2D'
 import Sidebar from './components/Sidebar'
+import DialogHost, { ask, confirmAsk, promptAsk, notify } from './components/Dialog'
 import { useStore } from './store'
 import { connByType } from './catalog'
 import { tileSummary, screedSummary } from './calc'
@@ -56,7 +57,7 @@ function Toolbar() {
         window.dispatchEvent(new Event('plan:fit3d'))
       }, 50)
     } catch (e) {
-      alert('Datei konnte nicht geladen werden: ' + e.message)
+      notify('Datei konnte nicht geladen werden: ' + e.message)
     }
   }
   const screenshot = () => {
@@ -85,8 +86,8 @@ function Toolbar() {
             key={v.id}
             className={v.id === s.activeVariant ? 'on' : ''}
             onClick={() => s.setActiveVariant(v.id)}
-            onDoubleClick={() => {
-              const name = prompt('Name der Variante', v.name)
+            onDoubleClick={async () => {
+              const name = await promptAsk('Name der Variante', v.name)
               if (name) s.renameVariant(v.id, name)
             }}
             title="Doppelklick zum Umbenennen"
@@ -98,7 +99,7 @@ function Toolbar() {
           + Variante
         </button>
         {s.variants.length > 1 && (
-          <button className="ghost" onClick={() => confirm('Variante löschen?') && s.removeVariant(s.activeVariant)} title="Aktuelle Variante löschen">
+          <button className="ghost" onClick={async () => (await confirmAsk('Variante löschen?', 'Löschen', true)) && s.removeVariant(s.activeVariant)} title="Aktuelle Variante löschen">
             🗑
           </button>
         )}
@@ -150,9 +151,21 @@ function Toolbar() {
         <input ref={fileInput} type="file" accept="application/json" hidden onChange={(e) => e.target.files[0] && loadJson(e.target.files[0])} />
         <button
           className="ghost"
-          onClick={() => {
-            const leer = confirm('Neues, leeres Projekt beginnen? (OK = leer, Abbrechen = nichts ändern)\n\nRückgängig ist danach mit Strg+Z möglich.')
-            if (leer) s.resetProject(false)
+          onClick={async () => {
+            const r = await ask('Was möchtest du anlegen? Rückgängig ist danach mit Strg+Z möglich.', {
+              title: 'Neues Projekt',
+              buttons: [
+                { label: 'Abbrechen', value: null },
+                { label: 'Beispiel laden', value: 'example' },
+                { label: 'Leeres Projekt', value: 'empty', primary: true },
+              ],
+            })
+            if (!r.value) return
+            s.resetProject(r.value === 'example')
+            setTimeout(() => {
+              window.dispatchEvent(new Event('plan:fit'))
+              window.dispatchEvent(new Event('plan:fit3d'))
+            }, 50)
           }}
         >
           Neu
@@ -189,8 +202,8 @@ export default function App() {
       if (!item) return
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
-        if (sel.kind === 'room' && !item.locked && !confirm(`Raum „${item.name}“ löschen?`)) return
-        st.removeItem(sel.kind, sel.id)
+        if (sel.kind === 'room' && !item.locked) confirmAsk(`Raum „${item.name}“ löschen?`, 'Löschen', true).then((ok) => ok && st.removeItem(sel.kind, sel.id))
+        else st.removeItem(sel.kind, sel.id)
       } else if ((e.key === 'r' || e.key === 'R') && sel.kind === 'fixture') st.rotateFixture(sel.id, e.shiftKey ? -90 : 90)
       else if (e.key === 'l' || e.key === 'L') st.updateItem(sel.kind, sel.id, { locked: !item.locked })
       else if (mod && e.key.toLowerCase() === 'd') {
@@ -221,6 +234,7 @@ export default function App() {
           )}
         </div>
       </div>
+      <DialogHost />
     </div>
   )
 }

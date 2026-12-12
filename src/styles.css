@@ -161,3 +161,11 @@ h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; color: var(
 
 .labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .labels3d .label { position: absolute; left: 0; top: 0; will-change: transform; }
+
+.dlg-back { position: fixed; inset: 0; background: rgba(20, 28, 36, 0.35); display: grid; place-items: center; z-index: 100; padding: 16px; }
+.dlg { background: #fff; border-radius: 10px; padding: 18px 20px; width: min(420px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,0.2); }
+.dlg h3 { margin: 0 0 6px; font-size: 16px; }
+.dlg p { margin: 0 0 12px; line-height: 1.45; white-space: pre-line; }
+.dlg input { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 12px; font-size: 16px; }
+.row.end { justify-content: flex-end; }
+button.danger-fill { background: var(--danger); border-color: var(--danger); color: #fff; }

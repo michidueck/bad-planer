@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, useActivePlan } from '../store'
+import { confirmAsk } from './Dialog'
 import { CATEGORIES, CONNECTIONS, connByType } from '../catalog'
 import { checkPlan, polyArea, perimeter, wallInfo, wallName, locateOnWall, rectPoints, round1, bounds, offsetPolygon } from '../geometry'
 import { tileSummary, screedSummary, wallTileGeometry, tileAreaCm2, adhesiveKgPerM2, groutKgPerM2, SCREED_BAG } from '../calc'
@@ -187,7 +188,7 @@ function RoomPanel({ room }) {
       <div className="row">
         <LockButton kind="room" item={room} />
         <button onClick={() => st().duplicateItem('room', room.id)}>Duplizieren</button>
-        <button className="danger" disabled={L} onClick={() => confirm(`Raum „${room.name}“ mit seinen Fliesenflächen und Estrichzonen löschen?`) && st().removeItem('room', room.id)}>
+        <button className="danger" disabled={L} onClick={async () => (await confirmAsk(`Raum „${room.name}“ mit seinen Fliesenflächen und Estrichzonen löschen?`, 'Löschen', true)) && st().removeItem('room', room.id)}>
           Löschen
         </button>
       </div>
@@ -503,7 +504,7 @@ function TilesSection() {
         <>
           <TileTypeEditor t={plan.tileTypes.find((t) => t.id === edit)} />
           {plan.tileTypes.length > 1 && (
-            <button className="danger" onClick={() => confirm('Fliesensorte löschen? Flächen bekommen die erste Sorte.') && (st().removeTileType(edit), setEdit(null))}>
+            <button className="danger" onClick={async () => { if (await confirmAsk('Fliesensorte löschen? Flächen bekommen die erste Sorte.', 'Löschen', true)) { st().removeTileType(edit); setEdit(null) } }}>
               Fliesensorte löschen
             </button>
           )}
